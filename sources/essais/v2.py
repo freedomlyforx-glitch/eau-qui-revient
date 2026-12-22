@@ -39,7 +39,7 @@ async def route(r):
 async def page(ctx, logs, url='http://jeu.test/'):
     pg = await ctx.new_page()
     pg.set_default_timeout(120000)
-    if QUAL: await pg.add_init_script("try{localStorage.setItem('eqr-qualite','" + QUAL + "')}catch(e){}")
+    if QUAL: await pg.add_init_script("try{localStorage.setItem('eqr-qualite2','" + QUAL + "')}catch(e){}")
     pg.on('console', lambda m: logs.append(f'[{m.type}] {m.text}') if m.type in ('error','warning') else None)
     pg.on('pageerror', lambda e: logs.append(f'[pageerror] {e} :: ' + ' | '.join(str(getattr(e, 'stack', '') or '').split(chr(10))[1:4])))
     await pg.route('**/*', route)

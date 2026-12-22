@@ -31,7 +31,7 @@ const terrainExtra = (sh) => {
       'float tPx = min(wp.x - uRamp.x, uRamp.y - wp.x), tPz = uRamp.w - abs(wp.y - uRamp.z), tPe = min(tPx, tPz), tPw = smoothstep(0.0, 0.1, tPe);',
       'vec3 tC = mix(texture2D(map, wp * 0.23).rgb, texture2D(map, wp * 0.061 + 0.31).rgb, 0.3 + 0.3 * tM2) * (0.66 + 0.2 * tM);',
       'vec3 tN = texture2D(normalMap, wp * 0.23).xyz * 2.0 - 1.0; float tRo = 0.95;',
-      'if (tGw > 0.003) { vec3 g = mix(texture2D(uGrassT, wp * 0.2).rgb, texture2D(uGrassT, wp * 0.047 + 0.17).rgb, 0.4) * (0.8 + 0.4 * tM); g = mix(g, g * vec3(1.14, 1.04, 0.78), smoothstep(0.52, 0.8, tM2) * 0.45);',
+      'if (tGw > 0.003) { vec3 g = mix(texture2D(uGrassT, wp * 0.2).rgb, texture2D(uGrassT, wp * 0.047 + 0.17).rgb, 0.4) * (0.8 + 0.4 * tM); g = mix(g, g * vec3(1.14, 1.04, 0.78), smoothstep(0.52, 0.8, tM2) * 0.45); g = mix(vec3(dot(g, vec3(0.33))), g, 0.86) * vec3(0.84, 0.72, 0.55);',
       '  tC = mix(tC, g, tGw); tN = mix(tN, texture2D(uGrassN, wp * 0.2).xyz * 2.0 - 1.0, tGw); tRo = mix(tRo, 0.9, tGw); }',
       T_LITE ? 'if (tRw > 0.003) { tC = mix(tC, mix(vec3(0.60, 0.50, 0.70), vec3(0.86, 0.66, 0.66), tNz.g) * (0.8 + 0.4 * tM), tRw); tRo = mix(tRo, 0.8, tRw); }' : [
         'if (tRw > 0.003) { vec3 an = abs(inverseTransformDirection(normalize(vNormal), viewMatrix)); vec2 ru = (an.y > 0.72 ? wp : (an.x > an.z ? vSoftW.zy : vSoftW.xy)) * 0.13;',
@@ -82,7 +82,7 @@ const terrainMat = std({ color: C('#ffffff'), map: TB.sand, normalMap: TB.sand.u
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const k = j * nx + i; box.expandByPoint(pt.set(pos[k * 3], pos[k * 3 + 1], pos[k * 3 + 2])); }
     const tg = new THREE.BufferGeometry(); for (const k in g.attributes) tg.setAttribute(k, g.attributes[k]); tg.setIndex(id);
     tg.boundingBox = box; tg.boundingSphere = box.getBoundingSphere(new THREE.Sphere());
-    const m = new THREE.Mesh(tg, terrainMat); m.receiveShadow = true; m.userData.surface = 'herbe'; m.userData.noLampShadow = true; m.matrixAutoUpdate = false; m.renderOrder = 6; world.add(m);      // le sol passe après les constructions : ce qu'elles cachent n'est pas calculé
+    const m = new THREE.Mesh(tg, terrainMat); m.receiveShadow = true; m.userData.surface = 'herbe'; m.matrixAutoUpdate = false; m.renderOrder = 6; world.add(m);      // le sol passe après les constructions : ce qu'elles cachent n'est pas calculé
   }
 }
 /* ---------- la mer ---------- */
@@ -128,7 +128,7 @@ const seaMat = new THREE.ShaderMaterial({
   ].join('\n'),
   fragmentShader: [
     'uniform float uTime, uSeaY, uNight, uReflOn, uFogDensity, uCalm, uNet; uniform sampler2D uHM, uWN, uRefl; uniform mat4 uReflM; uniform vec4 uHMr; uniform vec3 uSunDir, uSunCol, uMoonDir, uMoonCol, uFW, uFogColor, uFogSun, uFogSunCol; uniform vec4 uRip[6]; uniform vec2 uC;',
-    'varying vec3 vW;', (qualiteNom === 'moyenne' || qualiteNom === 'basse') ? '#define SKY_LITE' : '', SKY_GLSL, WAVE_GLSL, BRK_GLSL, CAUSTIC_FN, HM_GLSL('terrH'),
+    'varying vec3 vW;', SKY_GLSL, WAVE_GLSL, BRK_GLSL, CAUSTIC_FN, HM_GLSL('terrH'),
     // éclat d'un astre sur l'eau : loi de Beckmann sur la demi-direction, qui étire d'elle-même le reflet vers l'horizon
     'float glit(vec3 N, vec3 V, vec3 L, float s2){ vec3 H = normalize(V + L); float nh = max(dot(N, H), 1e-3), n2 = nh * nh; return exp((n2 - 1.0) / (n2 * s2)) / (s2 * n2 * n2); }',
     'void main(){',
@@ -186,7 +186,7 @@ const seaMat = new THREE.ShaderMaterial({
     '  float lines = pow(max(0.0, sin(depth*5.5 + t*1.2 + fn*3.2)), 6.0) * smoothstep(1.7, 0.15, depth) * smoothstep(0.0, 0.1, depth);',
     '  float crest = smoothstep(0.27, 0.43, wh) * (1.0 - smoothstep(40.0, 130.0, dist)) * 0.55;',
     '  float foam = clamp(edge + lines*0.35 + foamR + crest + brF * 0.9, 0.0, 1.0) * smoothstep(0.2, 0.55, fn2 + edge * 0.6 + brF * 0.35);',
-    '  vec3 foamCol = mix(vec3(1.0, 0.96, 0.97), vec3(0.42, 0.45, 0.72), uNight * 0.8) + uGlow * 0.25 * sunVis;',
+    '  vec3 foamCol = mix(vec3(1.0, 0.96, 0.97), vec3(0.17, 0.19, 0.36), uNight * 0.94) + uGlow * 0.25 * sunVis;',
     '  col = mix(col, foamCol, foam * 0.92);',
     '  float alpha = mix(smoothstep(0.0, 0.3, depth) * 0.5 + dk * 0.46, 1.0, fres);',
     '  alpha = max(alpha, foam * 0.95) * smoothstep(-0.06, 0.02, depth + sw * 0.6);',
@@ -258,10 +258,9 @@ function renderReflection() {
   cp.multiplyScalar(2.0 / cp.dot(q));
   pm[2] = cp.x; pm[6] = cp.y; pm[10] = cp.z + 1.0 - 0.003; pm[14] = cp.w;
   const old = renderer.getRenderTarget(), auto = renderer.autoClear;
-  const volOn = skyMat.uniforms.uVolOn.value; skyMat.uniforms.uVolOn.value = 0;      // dans le reflet, le ciel garde ses nuages peints
   sea.visible = false; for (const o of REFL.hide) o.visible = false;
   renderer.autoClear = true; renderer.setRenderTarget(REFL.rt); renderer.render(scene, rc);
   renderer.setRenderTarget(old); renderer.autoClear = auto;
-  sea.visible = true; for (const o of REFL.hide) o.visible = true; skyMat.uniforms.uVolOn.value = volOn;
+  sea.visible = true; for (const o of REFL.hide) o.visible = true;
   su.uReflOn.value = 1;
 }

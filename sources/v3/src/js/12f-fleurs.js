@@ -37,7 +37,7 @@
   const FCELL = 70, mix = (a, b) => (((a * 2654435761) >>> 0) % 9973) - (((b * 2654435761) >>> 0) % 9973) || a - b;
   const bands = (n, at) => { const map = new Map(); for (let i = 0; i < n; i++) { const e = at(i).elements, x = e[12], z = e[14], k = Math.floor((x - MAP.x0) / FCELL); let c = map.get(k); if (!c) map.set(k, c = { idx: [], x0: 1e9, x1: -1e9, z0: 1e9, z1: -1e9 }); c.idx.push(i); c.x0 = Math.min(c.x0, x); c.x1 = Math.max(c.x1, x); c.z0 = Math.min(c.z0, z); c.z1 = Math.max(c.z1, z); } for (const c of map.values()) c.idx.sort(mix); return [...map.values()]; };
   const stemGeo = new THREE.CylinderGeometry(0.008, 0.01, 1, 4, 1, true), stemMat = std({ color: C('#5aae7a'), roughness: 0.8 });
-  const headGeo = new THREE.IcosahedronGeometry(1, 0), headMat = std({ color: C('#ffffff'), roughness: 0.6, emissive: C('#ffffff'), emissiveIntensity: 0.08 });
+  const headGeo = flowerGeo(), headMat = std({ color: C('#ffffff'), roughness: 0.6, side: THREE.DoubleSide, emissive: C('#ffffff'), emissiveIntensity: 0.08 });
   for (const c of bands(heads.length, (i) => heads[i][0])) {
     const stemIM = new THREE.InstancedMesh(stemGeo, stemMat, c.idx.length), headIM = new THREE.InstancedMesh(headGeo, headMat, c.idx.length);
     c.idx.forEach((i, k) => { stemIM.setMatrixAt(k, stems[i]); headIM.setMatrixAt(k, heads[i][0]); headIM.setColorAt(k, C(heads[i][1])); });

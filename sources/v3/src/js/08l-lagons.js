@@ -67,9 +67,13 @@ function channelGeo(samples, R, a0, lift) {
 }
 // rochers : un icosaèdre cabossé, en instances
 const rockGeo = (() => {
-  const g = new THREE.IcosahedronGeometry(1, 1), pa = g.attributes.position;
-  for (let i = 0; i < pa.count; i++) { const x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i), n = 1 + 0.2 * Math.sin(x * 3.1 + y * 1.7) * Math.cos(z * 2.3) + 0.12 * Math.sin(z * 5.3 - x * 2.1); pa.setXYZ(i, x * n, y * n, z * n); }
-  g.computeVertexNormals(); return g;
+  const g = new THREE.IcosahedronGeometry(1, 3), pa = g.attributes.position, nr = g.attributes.normal, e = 0.02, v = new V3(), t1 = new V3(), t2 = new V3();
+  // des pans taillés aux arêtes adoucies, comme un vrai bloc usé par l'eau
+  const cut = [[0.8, 0.5, 0.33], [-0.7, 0.6, 0.39], [0.1, 0.95, -0.29], [-0.3, 0.35, -0.89], [0.55, 0.2, -0.81], [-0.92, 0.1, -0.38], [0.2, 0.3, 0.93], [0.98, -0.05, -0.2], [-0.55, 0.15, 0.82]].map((q) => new V3(...q).normalize());
+  const f = (d) => { let r = 1.25, s = 0; for (let k = 0; k < cut.length; k++) { const c = d.dot(cut[k]); if (c > 0.05) s += Math.exp(-9 * ((0.80 + 0.09 * Math.sin(k * 2.7)) / c)); } if (s > 0) r = Math.min(r, -Math.log(s) / 9); return r + 0.035 * Math.sin(d.x * 9 + d.y * 5) * Math.cos(d.z * 8) ; };
+  const at = (d) => d.clone().normalize().multiplyScalar(f(d.clone().normalize()));
+  for (let i = 0; i < pa.count; i++) { v.set(pa.getX(i), pa.getY(i), pa.getZ(i)).normalize(); const a = Math.abs(v.y) < 0.9 ? UP : new V3(1, 0, 0); t1.crossVectors(a, v).normalize(); t2.crossVectors(v, t1); const p = at(v), q1 = at(v.clone().addScaledVector(t1, e)).sub(p), q2 = at(v.clone().addScaledVector(t2, e)).sub(p), n = q1.cross(q2).normalize(); pa.setXYZ(i, p.x, p.y, p.z); nr.setXYZ(i, n.x, n.y, n.z); }
+  return g;
 })();
 const ROCKS = [], ROCK_COLS = ['#b9a3d6', '#d9a891', '#c6b9cf', '#d39ab0', '#a9bccf'];
 const TORCHES = [], SLIDES = [], CASCADES = [], LAGOONS = [];
@@ -265,7 +269,15 @@ function addBigBall(kind, x, z, s, pool) {
 }
 LAGOONS_DEF.forEach(buildLagoon);
 // un paquet de rochers par lagon ; les tirs ne testent les rochers que si le rayon passe près du lagon
-const rockMat = std({ color: C('#ffffff'), roughness: 0.88, envMapIntensity: 0.6 });
+const rockExtra = (sh) => {
+  sh.uniforms.uRkT = { value: TB.rock }; sh.uniforms.uRkN = { value: TB.rock.userData.n };
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uRkT, uRkN;')
+    .replace('#include <map_fragment>', 'vec3 rkA = abs( inverseTransformDirection( normalize( vNormal ), viewMatrix ) ); vec2 rkU = ( rkA.y > 0.6 ? vSoftW.xz : ( rkA.x > rkA.z ? vSoftW.zy : vSoftW.xy ) ) * 0.42; vec3 rkC = texture2D( uRkT, rkU ).rgb; diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.62, 0.58, 0.60 ), 0.55 ) * ( 0.35 + 2.6 * dot( rkC, vec3( 0.34 ) ) ); float rkM = smoothstep( 0.62, 0.9, rkA.y ) * smoothstep( 0.35, 0.6, texture2D( uRkT, vSoftW.xz * 0.21 ).g ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.16, 0.30, 0.10 ), rkM * 0.6 ); diffuseColor.rgb *= mix( 0.5, 1.0, smoothstep( -0.12, 0.22, vSoftW.y ) );')
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 0.25, roughness, smoothstep( -0.1, 0.2, vSoftW.y ) );')
+    .replace('#include <normal_fragment_maps>', '{ vec3 rn = texture2D( uRkN, rkU ).xyz * 2.0 - 1.0; vec3 up9 = abs( normal.y ) > 0.95 ? vec3( 1.0, 0.0, 0.0 ) : vec3( 0.0, 1.0, 0.0 ), t9 = normalize( cross( up9, normal ) ); normal = normalize( normal + ( t9 * rn.x + cross( normal, t9 ) * rn.y ) * 0.9 ); }');
+};
+rockExtra.key = 'roche';
+const rockMat = std({ color: C('#ffffff'), roughness: 0.88, envMapIntensity: 0.6 }, rockExtra);
 LAGOONS.forEach((p, li) => {
   const mine = ROCKS.filter((r) => r[0] === li);
   const im = new THREE.InstancedMesh(rockGeo, rockMat, mine.length);

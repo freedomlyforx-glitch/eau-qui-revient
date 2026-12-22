@@ -45,5 +45,7 @@ for name in os.listdir(tmp):
     src, dst = os.path.join(tmp, name), os.path.join(OUT, name)
     if os.path.isdir(src): shutil.copytree(src, dst, dirs_exist_ok=True)
     else: shutil.copyfile(src, dst)
+# images calculées d'avance (ciel, lumière) : voir sources/cuisson
+if os.path.isdir(os.path.join(SRC, 'cuit')): shutil.copytree(os.path.join(SRC, 'cuit'), os.path.join(OUT, 'cuit'), dirs_exist_ok=True)
 shutil.rmtree(tmp, ignore_errors=True)
 print('index.html', len(page), 'lotissement.html', len(lot), 'fichiers js', len(js_files))

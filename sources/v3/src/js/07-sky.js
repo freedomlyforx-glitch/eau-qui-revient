@@ -3,71 +3,33 @@
    ========================================================= */
 const NIGHT = { value: 0 };          // 0 = coucher du soleil, 1 = pleine nuit
 const SKY_SUN = SUN_DIR.clone();     // le disque du soleil : il s'enfonce dans la mer à la tombée de la nuit
-const SKY_LITE = qualiteNom === 'basse';   // réglage « Basse » : nuages sans calcul d'éclairage
 // ciel partagé : le dégradé, la lueur de l'astre et les nuages (plafond, cumulus de l'horizon, voiles d'altitude).
 // La mer s'en sert aussi pour ses reflets : le ciel et son image restent toujours d'accord.
 const SKYU = {
   uTop: { value: C('#7a86e8') }, uMid: { value: C('#c9a2f2') }, uLow: { value: C('#ffa2cb') }, uHor: { value: FOG_COLOR.clone() }, uBelow: { value: C('#e9b8dc') },
-  uGlow: { value: HDR('#ffae96', 0.6) }, uCloudLit: { value: C('#fff1e4') }, uCloudDark: { value: C('#b79ad6') }, uCloudRim: { value: C('#ffffff') },
-  uCov: { value: 0.5 }, uNoise: { value: T.noise }, uCloud: { value: T.cloud }, uCloudT: { value: 0 }
+  uGlow: { value: HDR('#ffae96', 0.6) }, uCloudLit: { value: C('#fff1e4') }, uCloudDark: { value: C('#b79ad6') },
+  uNoise: { value: T.noise }, uCielL: { value: null }, uCielM: { value: null }, uCielW: { value: new THREE.Vector4(1, 0, 0, 0) }
 };
+// le ciel cuit arrive en deux images (plus petites sur téléphone) ; en attendant, le ciel est simplement dégagé
+{
+  const vide = (r, g, b) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); t.needsUpdate = true; return t; };
+  SKYU.uCielL.value = vide(0, 0, 0); SKYU.uCielM.value = vide(0, 0, 0);
+  const petit = IS_TOUCH || renderer.capabilities.maxTextureSize < 4096 || qualiteNom === 'basse' ? '_p' : '';
+  const lit = (n, k) => new THREE.TextureLoader().load('cuit/' + n + petit + '.jpg', (t) => { t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; SKYU[k].value = t; skyMat.uniforms[k].value = t; if (--CIEL.reste === 0) TIME.envN = -1; });
+  setTimeout(() => { lit('ciel_l', 'uCielL'); lit('ciel_m', 'uCielM'); }, 0);
+}
+const CIEL = { reste: 2 };
 const SKY_GLSL = [
-  SKY_LITE ? '#define SKY_LITE' : '',
-  'uniform vec3 uTop, uMid, uLow, uHor, uGlow, uCloudLit, uCloudDark, uCloudRim; uniform float uCov, uCloudT; uniform sampler2D uNoise, uCloud;',
+  'uniform vec3 uTop, uMid, uLow, uHor, uGlow, uCloudLit, uCloudDark; uniform sampler2D uNoise;',
   'vec3 skyGrad(vec3 d){ float h = d.y; vec3 c = mix(uHor, uLow, smoothstep(0.0, 0.11, h)); c = mix(c, uMid, smoothstep(0.08, 0.34, h)); c = mix(c, uTop, smoothstep(0.2, 0.75, h)); return c; }',
-  // épaisseur du plafond de nuages (à plat au-dessus de la tête) et du banc de cumulus de l'horizon (déroulé autour du joueur)
-  'float cloudH(vec2 q){ return texture2D(uCloud, q).r + (texture2D(uCloud, q * 0.23 + vec2(0.37 - uCloudT * 0.35, 0.11)).b - 0.5) * 0.55; }',
-  'float bankH(vec2 q){ return texture2D(uCloud, q).r * 0.8 + texture2D(uCloud, q * 0.37 + 0.41).b * 0.3; }',
-  // un nuage vu d'en dessous : cœur épais et sombre, bords clairs du côté de l'astre, liseré lumineux à contre-jour
-  'vec3 cloudShade(float lit, float core, float ca, float dens, float h){',
-  '  vec3 col = mix(uCloudDark, uCloudLit, lit * (1.0 - core * 0.5));',
-  '  col = mix(col, uCloudRim, clamp((1.0 - core) * lit * lit * 0.6 + pow(ca, 7.0) * (1.0 - core * 0.8) * 0.7, 0.0, 1.0));',
-  '  col += uGlow * pow(ca, 5.0) * (1.3 - dens * 0.7);',
-  '  return mix(col, mix(uLow, uHor, 0.55) * 1.12, smoothstep(0.36, 0.02, h) * 0.5); }',
-  // ceilK = 0 : sans le plafond (il est alors calculé en volume et posé par-dessus)
-  'vec4 skyClouds2(vec3 d, vec3 sd, float ceilK){',
-  '  float h = d.y; if (h < 0.01) return vec4(0.0);',
-  '  float ca = max(dot(d, sd), 0.0);',
-  '  vec2 p = d.xz / (h + 0.16), q = p * 0.11 + vec2(uCloudT, uCloudT * 0.38);',
-  '  vec3 col = vec3(0.0); float al = 0.0;',
-  // 1. le plafond
-  '  if (ceilK > 0.5) {',
-  '  float n = cloudH(q), det = texture2D(uCloud, q * 3.1 + vec2(-uCloudT * 1.3, uCloudT * 0.6)).g;',
-  '  float e = n - uCov - (1.0 - det) * 0.09, dens = smoothstep(0.0, 0.1, e) * smoothstep(0.03, 0.2, h);',
-  '  if (dens > 0.003) {',
-  '#ifdef SKY_LITE',
-  '    float lit = clamp(0.75 - e * 2.2, 0.0, 1.0);',
-  '#else',
-  '    vec2 sp = sd.xz / (max(sd.y, 0.02) + 0.16); vec2 ld = normalize(sp - p + vec2(1e-4));',
-  '    float lit = clamp(0.5 + (n - cloudH(q + ld * 0.014)) * 7.0, 0.0, 1.0);',
-  '#endif',
-  '    col = cloudShade(lit, smoothstep(0.03, 0.32, e), ca, dens, h); al = dens * 0.96;',
-  '  }',
-  '  }',
-  // 2. les cumulus de l'horizon, qui se dressent comme des tours (une trouée côté terre cache le raccord du déroulé)
-  '  if (h < 0.46) {',
-  '    float az = atan(d.x, -d.z);',
-  '    vec2 qb = vec2(az * 0.4775 + uCloudT * 0.6, h * 0.86 + 0.12);',
-  '    float nb = bankH(qb), detb = texture2D(uCloud, qb * vec2(3.0, 3.4) + vec2(uCloudT, 0.0)).g;',
-  '    float eb = nb - (uCov - 0.2 + smoothstep(0.0, 0.44, h) * 0.52) - (1.0 - detb) * 0.07;',
-  '    float db = smoothstep(0.0, 0.07, eb) * smoothstep(0.008, 0.05, h) * smoothstep(0.0, 0.3, 3.14159 - abs(az));',
-  '    if (db > 0.003) {',
-  '#ifdef SKY_LITE',
-  '      float lb = clamp(0.8 - eb * 2.4, 0.0, 1.0);',
-  '#else',
-  '      float da = atan(sd.x, -sd.z) - az; da -= 6.2832 * floor(da / 6.2832 + 0.5);',
-  '      vec2 lv = normalize(vec2(da * 0.4775, (sd.y - h) * 0.86 + 0.25));',
-  '      float lb = clamp(0.5 + (nb - bankH(qb + lv * 0.012)) * 8.0, 0.0, 1.0);',
-  '#endif',
-  '      vec3 cb = cloudShade(lb, smoothstep(0.02, 0.26, eb), ca, db, h * 0.75);',
-  '      float ab = db * 0.97; col = mix(col, cb, ab / max(ab + al * (1.0 - ab), 1e-3)); al = ab + al * (1.0 - ab);',
-  '    }',
-  '  }',
-  // 3. les voiles d'altitude, derrière tout le reste
-  '  float cir = smoothstep(0.5, 0.8, texture2D(uCloud, p * 0.024 + vec2(uCloudT * 0.45, 0.3)).a) * 0.4 * smoothstep(0.04, 0.3, h);',
-  '  if (cir > 0.003) { vec3 cc = mix(uCloudLit, uCloudRim, 0.35) * (0.7 + 0.6 * pow(ca, 3.0)); float a2 = cir * (1.0 - al); col = mix(cc, col, al / max(al + a2, 1e-3)); al += a2; }',
-  '  return vec4(col, al); }',
-  'vec4 skyClouds(vec3 d, vec3 sd){ return skyClouds2(d, sd, 1.0); }',
+  // les nuages : un panorama calculé d'avance (diffusion de la lumière dans le volume du nuage), avec l'éclairage du jour, du crépuscule
+  // et de la lune rangé à part. Ici, il ne reste qu'à lire deux images et à choisir les teintes de l'heure.
+  'uniform sampler2D uCielL, uCielM; uniform vec4 uCielW;',
+  'vec4 skyClouds(vec3 d, vec3 sd){ if (d.y < 0.002) return vec4(0.0);',
+  '  vec2 q = vec2(atan(d.x, -d.z) * 0.15915494 + 0.5 + uCielW.w, sqrt(d.y));',
+  '  vec3 l = texture2D(uCielL, q).rgb, m = texture2D(uCielM, q).rgb; l *= l;',
+  '  vec3 col = uCloudDark * m.g * 1.15 + uCloudLit * dot(l, uCielW.xyz);',
+  '  return vec4(mix(col, mix(uLow, uHor, 0.5), m.b * 0.8), m.r * smoothstep(0.002, 0.03, d.y)); }',
   'vec3 skyAt(vec3 d, vec3 sd){ vec3 c = skyGrad(d); float ca = max(dot(d, sd), 0.0); c += uGlow * (pow(ca, 10.0) * 0.55 + pow(ca, 220.0) * 1.1); vec4 cl = skyClouds(d, sd); return mix(c, cl.rgb, cl.a); }'
 ].join('\n');
 // la voie lactée suit un grand cercle qui monte de la mer, à droite de la lune
@@ -76,13 +38,12 @@ const skyMat = new THREE.ShaderMaterial({
   uniforms: Object.assign({
     uSunA: { value: HDR('#ffe36e', 1.45) }, uSunB: { value: HDR('#ff4f9f', 1.35) },
     uSunDir: { value: SKY_SUN }, uTime: clockU, uNight: NIGHT, uMoonDir: { value: LIGHT_DIR }, uBelow: SKYU.uBelow, uMoonT: { value: T.moon },
-    uMwN: { value: MW_N }, uMwT1: { value: MW_T1 }, uMwT2: { value: MW_T2 },
-    uVolT: { value: null }, uVolPx: { value: new THREE.Vector4(1, 1, 0, 0) }, uVolOn: { value: 0 }
+    uMwN: { value: MW_N }, uMwT1: { value: MW_T1 }, uMwT2: { value: MW_T2 }
   }, SKYU),
   vertexShader: 'varying vec3 vDir; void main(){ vDir = position; vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }',
   fragmentShader: [
     SKY_GLSL,
-    'uniform vec3 uBelow, uSunA, uSunB, uSunDir, uMoonDir, uMwN, uMwT1, uMwT2; uniform float uTime, uNight, uVolOn; uniform sampler2D uMoonT, uVolT; uniform vec4 uVolPx; varying vec3 vDir;',
+    'uniform vec3 uBelow, uSunA, uSunB, uSunDir, uMoonDir, uMwN, uMwT1, uMwT2; uniform float uTime, uNight; uniform sampler2D uMoonT; varying vec3 vDir;',
     'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }',
     'vec3 hue(float h){ return clamp(abs(mod(h*6.0+vec3(0.0,4.0,2.0),6.0)-3.0)-1.0,0.0,1.0); }',
     // un semis d'étoiles : chacune a sa place dans sa case, son éclat et son scintillement
@@ -135,11 +96,8 @@ const skyMat = new THREE.ShaderMaterial({
     // les nuages passent devant, sauf au cœur du soleil et de la lune qui percent au travers
     '  vec3 ld = mix(sd, md, step(0.5, uNight));',
     '  float pierce = 1.0 - 0.75 * smoothstep(0.985, 0.998, max(ca, 0.0)) - 0.62 * smoothstep(0.992, 0.999, max(cm, 0.0)) * uNight;',
-    '  vec4 cl = skyClouds2(d, ld, 1.0 - uVolOn); cl.a *= pierce;',
+    '  vec4 cl = skyClouds(d, ld); cl.a *= pierce;',
     '  col = mix(col, cl.rgb, clamp(cl.a, 0.0, 1.0));',
-    // le plafond calculé en volume : une petite image posée devant le reste du ciel
-    '  if (uVolOn > 0.5) { vec4 vc = texture2D(uVolT, gl_FragCoord.xy * uVolPx.xy) * pierce;',
-    '    col = col * (1.0 - vc.a) + vc.rgb; }',
     '  gl_FragColor = vec4(col, 1.0);',
     '}'
   ].join('\n'),
@@ -254,7 +212,7 @@ const envScene = new THREE.Scene();
 envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), skyMat));
 let envRT = pmrem.fromScene(envScene, 0.015, 0.1, 200);
 scene.environment = envRT.texture;
-function refreshEnv() { const vo = skyMat.uniforms.uVolOn.value; skyMat.uniforms.uVolOn.value = 0; const rt = pmrem.fromScene(envScene, 0.015, 0.1, 200); scene.environment = rt.texture; envRT.dispose(); envRT = rt; skyMat.uniforms.uVolOn.value = vo; }
+function refreshEnv() { const rt = pmrem.fromScene(envScene, 0.015, 0.1, 200); scene.environment = rt.texture; envRT.dispose(); envRT = rt; }
 /* ---------- l'heure du rêve : un long coucher de soleil, puis la nuit, puis le soleil hésite et revient ---------- */
 const TIME = { t: 215, len: 660, envN: 0, dusk: 300, night: 370, dawn: 590 };
 function nightAt(t) { t = ((t % TIME.len) + TIME.len) % TIME.len; if (t < TIME.dusk) return 0; if (t < TIME.night) return smooth(TIME.dusk, TIME.night, t); if (t < TIME.dawn) return 1; return 1 - smooth(TIME.dawn, TIME.len, t); }
@@ -278,8 +236,11 @@ function applyTime() {
   if (mountWire) mountWire.opacity = lerp(0.4, 0.045, n);
   // nuages : dorés le jour, braise au crépuscule, bleu nuit sous la lune
   const k1 = smooth(0, 0.45, n), k2 = smooth(0.45, 1, n);
-  SKYU.uCloudLit.value.copy(CLD.dLit).lerp(CLD.kLit, k1).lerp(CLD.nLit, k2); SKYU.uCloudDark.value.copy(CLD.dDark).lerp(CLD.kDark, k1).lerp(CLD.nDark, k2); SKYU.uCloudRim.value.copy(CLD.dRim).lerp(CLD.kRim, k1).lerp(CLD.nRim, k2);
-  SKYU.uCloudT.value = clockU.value * 0.0016; SKYU.uCov.value = 0.5 + 0.045 * Math.sin(TIME.t * 0.019);
+  SKYU.uCloudLit.value.copy(CLD.dLit).lerp(CLD.kLit, k1).lerp(CLD.nLit, k2); SKYU.uCloudDark.value.copy(CLD.dDark).lerp(CLD.kDark, k1).lerp(CLD.nDark, k2);
+  // lumière cuite : soleil (ou lune) renvoyé par le décor, lampes plus discrètes en plein jour
+  LV.u.uLvSun.value.copy(sun.color).multiplyScalar(sun.intensity * 0.6 * 1.15); LV.u.uLvK.value.set(lerp(0.22, 1, n), lerp(1.5, 1.45, n), 0, 0);
+  // part de chaque éclairage cuit (jour, crépuscule, lune) et lente dérive de tout le ciel
+  SKYU.uCielW.value.set((1 - k1) * 2.4, k1 * (1 - k2) * 2.8, k2 * 2.6, 0.02 * Math.sin(clockU.value * 0.005));
   // la brume s'éclaire en direction du soleil (ou, plus discrètement, de la lune)
   if (n < 0.5) { FOGU.sun.value.copy(SKY_SUN); FOGU.col.value.copy(u.uGlow.value).multiplyScalar(0.36 * smooth(-0.08, 0.03, SKY_SUN.y)); }
   else { FOGU.sun.value.copy(LIGHT_DIR); FOGU.col.value.copy(CLD.moonFog).multiplyScalar(smooth(0.5, 1, n)); }

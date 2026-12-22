@@ -60,7 +60,8 @@ const grassExtra = (sh) => {
     ].join('\n'));
   sh.fragmentShader = sh.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying float vGT; varying vec3 vGTint;')
-    .replace('#include <map_fragment>', 'diffuseColor.rgb = mix(vec3(0.04, 0.17, 0.075), vec3(0.33, 0.62, 0.25), vGT * vGT * 0.6 + vGT * 0.4) * vGTint;');
+    .replace('#include <map_fragment>', 'diffuseColor.rgb = mix(vec3(0.075, 0.20, 0.085), vec3(0.32, 0.50, 0.22), vGT * vGT * 0.6 + vGT * 0.4) * vGTint;')
+    .replace('#include <lights_fragment_maps>', LEAF_LIT(0.6));
 };
 grassExtra.key = 'herbe';
 const grassMat = std({ color: C('#ffffff'), roughness: 0.82, side: THREE.DoubleSide, envMapIntensity: 1.3 }, grassExtra);
@@ -72,8 +73,8 @@ function setGrass(level) {
   GRASS.u.uGMask.value = grassMask(); GRASS.u.uGH.value = HM.t; GRASS.u.uGHr.value = HM.r; GRASS.u.uGNoise.value = T.noise;
   // une touffe : cinq brins effilés, un peu couchés, chacun fait de trois triangles
   const pos = [], aT = [], nrm = [], idx = [], r = rng(71);
-  for (let b = 0; b < 5; b++) {
-    const a = r() * 6.283, ox = (r() - 0.5) * 0.3, oz = (r() - 0.5) * 0.3, h = 0.2 + r() * 0.2, w = 0.022 + r() * 0.014, lean = 0.05 + r() * 0.1, ca = Math.cos(a), sa = Math.sin(a), la = r() * 6.283, base = pos.length / 3;
+  for (let b = 0; b < 7; b++) {
+    const a = r() * 6.283, ox = (r() - 0.5) * 0.46, oz = (r() - 0.5) * 0.46, h = 0.13 + r() * 0.2, w = 0.015 + r() * 0.012, lean = 0.05 + r() * 0.13, ca = Math.cos(a), sa = Math.sin(a), la = r() * 6.283, base = pos.length / 3;
     const V = (lx, t) => { const bend = lean * t * t; pos.push(ox + ca * lx + Math.cos(la) * bend, h * t, oz + sa * lx + Math.sin(la) * bend); aT.push(t); nrm.push(0, 1, 0); };
     V(-w, 0); V(w, 0); V(-w * 0.75, 0.5); V(w * 0.75, 0.5); V(0, 1);
     idx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2, base + 2, base + 3, base + 4);
@@ -87,7 +88,7 @@ function setGrass(level) {
 }
 function updateGrass() {
   if (!GRASS.mesh) return;
-  const u = GRASS.u; u.uGC.value.x = camera.position.x; u.uGC.value.y = camera.position.z; u.uGS.value.z = clockU.value;
+  const u = GRASS.u, e = camera.matrixWorld.elements, l = Math.hypot(e[8], e[10]) || 1, av = u.uGS.value.y * 0.6; u.uGC.value.x = camera.position.x - e[8] / l * av; u.uGC.value.y = camera.position.z - e[10] / l * av; u.uGS.value.z = clockU.value;
   GRASS.mesh.visible = camera.position.y < 45;
 }
 setGrass(Q.grass);

@@ -10,7 +10,7 @@ async def main():
         b, ctx = await setup(p, int(os.environ.get('VW', 800)), int(os.environ.get('VH', 360)))
         logs = []
         pg = await ctx.new_page(); pg.set_default_timeout(120000)
-        if QUAL: await pg.add_init_script("try{localStorage.setItem('eqr-qualite','" + QUAL + "')}catch(e){}")
+        if QUAL: await pg.add_init_script("try{localStorage.setItem('eqr-qualite2','" + QUAL + "')}catch(e){}")
         await pg.add_init_script("window.__stop = false; { const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = (cb) => raf((t) => { if (window.__stop) return; cb(t); }); }")
         pg.on('pageerror', lambda e: logs.append(str(e)))
         await pg.route('**/*', route); await pg.goto('http://jeu.test/')

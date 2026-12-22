@@ -10,7 +10,7 @@ async def main():
         b, ctx = await setup(p, 160, 90)
         logs = []
         pg = await ctx.new_page(); pg.set_default_timeout(120000)
-        if QUAL: await pg.add_init_script("try{localStorage.setItem('eqr-qualite','" + QUAL + "')}catch(e){}")
+        if QUAL: await pg.add_init_script("try{localStorage.setItem('eqr-qualite2','" + QUAL + "')}catch(e){}")
         await pg.add_init_script(INIT)
         pg.on('pageerror', lambda e: logs.append(str(e)))
         await pg.route('**/*', route); await pg.goto('http://jeu.test/')

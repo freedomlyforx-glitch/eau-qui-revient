@@ -119,7 +119,7 @@ function mergeShadowCasters(meshes) {
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.computeBoundingSphere();
     const sk = mat.side + '_' + mat.shadowSide, sm = new THREE.Mesh(g, mats[sk] || (mats[sk] = new THREE.MeshBasicMaterial({ side: mat.side, shadowSide: mat.shadowSide })));
-    sm.castShadow = true; sm.layers.set(3); sm.matrixAutoUpdate = false; sm.userData.noLampShadow = true; list[0].parent.add(sm);
+    sm.castShadow = true; sm.layers.set(3); sm.matrixAutoUpdate = false; list[0].parent.add(sm);
   }
 }
 /* Lots d'objets identiques posés une fois pour toutes (panneaux, fleurs, buissons…) : on calcule la sphère qui les contient tous.

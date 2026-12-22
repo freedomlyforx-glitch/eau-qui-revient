@@ -4,12 +4,15 @@
 mergeShadowCasters(B.build(world, 'dur', SHOOT));
 // la passe d'ombre regarde aussi la couche 3, où vivent ces formes réunies ; aucune autre passe ne la voit
 { const sm = renderer.shadowMap, r0 = sm.render, cam3 = { layers: new THREE.Layers() }; cam3.layers.enable(3); sm.render = function (lights, sc) { return r0.call(this, lights, sc, cam3); }; }
-BF.build(world, 'feuille', SHOOT);
+for (const m of BF.build(world, 'feuille', SHOOT)) m.layers.set(3);      // (couche 3 : vue par la passe d'ombre et par les tirs, pas par l'œil)
+ray.layers.enable(3);
+buildFronds(); buildArbres();
 buildDestr(world);
 buildBulbs();
 buildKit();
 buildCones();
-initLampShadow();
+// toutes les lampes posées avec le décor sont dans la lumière cuite
+for (const l of softLights) if (l.k > 0) l.fixe = true;
 const ENV_MATTE = 0.38;
 // matières : relief et brillance branchés automatiquement sur tout ce qui porte une texture de l'atelier,
 // et lumière d'ambiance du ciel dosée pour que les zones à l'ombre restent lisibles sans s'aplatir
@@ -33,13 +36,14 @@ if (window.MeshBVHLib) {
   for (let i = 0; i < p.count; i++) { const v = new V3(p.getX(i), p.getY(i), p.getZ(i)); const n = 1 + 0.16 * Math.sin(v.x * 4.1 + v.y * 2.3) * Math.cos(v.z * 3.7); v.multiplyScalar(n); v.y *= 0.82; p.setXYZ(i, v.x, v.y, v.z); }
   bg.computeVertexNormals();
   // rangés par bandes de terrain : une bande hors du champ (ou hors de la zone d'ombre) n'est pas envoyée à la carte graphique
-  const bmat = std({ color: C('#ffffff'), roughness: 0.9, envMapIntensity: 0.5 }), rots = bushes.map(() => R() * 6), bands = new Map();
+  const bmat = std({ color: C('#ffffff'), roughness: 0.9, envMapIntensity: 0.5 }), rots = bushes.map(() => R() * 6), bands = new Map(), bushG = bushGeo(qualiteNom === 'basse' ? 110 : qualiteNom === 'moyenne' ? 210 : 330), _bc = new THREE.Color();
   bushes.forEach((b, i) => { const k = Math.floor((b[0] - MAP.x0) / 60) + '_' + (b[2] > 70 ? 1 : 0); if (!bands.has(k)) bands.set(k, []); bands.get(k).push(i); });
   for (const list of bands.values()) {
     const im = new THREE.InstancedMesh(bg, bmat, list.length);
     list.forEach((bi, i) => { const b = bushes[bi]; im.setMatrixAt(i, M4(b[0], b[3] * 0.5 + (b[1] > 0.3 && b[1] < 0.4 ? 0.16 : 0), b[2], 0, rots[bi], 0, b[3], b[3], b[3])); im.setColorAt(i, C(b[4])); });
-    im.castShadow = true; im.receiveShadow = true; im.userData.surface = 'buisson';
-    world.add(im); SHOOT.push(im); STATIC_IM.push([im, 1]);
+    im.userData.surface = 'buisson'; im.visible = false; world.add(im); SHOOT.push(im); STATIC_IM.push([im, 1]);      // boule simple : pour les tirs seulement
+    const fm = new THREE.InstancedMesh(bushG, bushMat, list.length); for (let i = 0; i < list.length; i++) { im.getMatrixAt(i, _fm); fm.setMatrixAt(i, _fm); im.getColorAt(i, _bc); fm.setColorAt(i, _bc); }
+    fm.castShadow = true; fm.receiveShadow = true; world.add(fm); STATIC_IM.push([fm, 1]);
   }
 }
 // surfaces translucides visibles des deux côtés (eau des bassins, filets, faisceaux de lumière) : le moteur les dessinait en deux fois.
@@ -171,33 +175,33 @@ function simulate(rdt, render) {
   FRAME++;
   updateGrass(); updateFx(); updateNear();
   // les positions de tous les objets sont mises à jour une seule fois pour toutes les passes de l'image
-  scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false;
-  updateLampShadow(rdt); renderVolClouds(); renderReflection();
+  scene.updateMatrixWorld(); scene.matrixWorldAutoUpdate = false; updateFronds();
+  renderReflection();
   composer.render(rdt);
   scene.matrixWorldAutoUpdate = true;
   if (PHOTO.snap) photoCapture();
   if (!$('prep').hidden) renderPreview(rdt);
   // définition adaptative : on la baisse si l'image saccade, on la remonte quand il y a de la marge ;
   // si même la définition la plus basse ne suffit pas, la qualité descend d'un cran toute seule
-  if (gameState === 'jeu' && playTime > 8) {      // les premières secondes (chargement des matières) ne comptent pas
+  if (gameState === 'jeu' && playTime > 4) {      // les premières secondes (chargement des matières) ne comptent pas
     perfAcc += rdt; perfN++;
-    if (perfAcc > 2) {
+    if (perfAcc > (PERF.low || PERF.n < 6 ? 1 : 2)) { PERF.n++;
       const fps = perfN / perfAcc; perfAcc = 0; perfN = 0; PERF.fps = fps;
-      const minPR = qualiteNom === 'basse' ? 0.6 : 0.75, t = clockU.value;
+      const minPR = TAA_ON ? outRatio * 0.45 : qualiteNom === 'basse' ? 0.6 : 0.75, t = clockU.value;
       if (t > PERF.capT) PERF.cap = 9;
-      const maxPR = Math.min(window.devicePixelRatio || 1, PRESETS[qualiteNom].pr, PERF.cap);
+      const maxPR = Math.min(TAA_ON ? outRatio * PRESETS[qualiteNom].rs : outRatio, PERF.cap);
       if (fps < 47) {
         perfGood = 0;
-        if (pixelRatio > minPR + 0.01) { PERF.cap = Math.max(minPR, pixelRatio - 0.05); PERF.capT = t + 60; pixelRatio = Math.max(minPR, Math.round((pixelRatio - 0.125) * 1000) / 1000); resize(); PERF.low = 0; }
+        if (pixelRatio > minPR + 0.01) { PERF.cap = Math.max(minPR, pixelRatio - 0.03); PERF.capT = t + 60; pixelRatio = Math.max(minPR, Math.round(pixelRatio * clamp(Math.sqrt(fps / 54), 0.75, 0.95) * 1000) / 1000); resize(); PERF.low = 0; }
         else if (fps < 40 && ++PERF.low >= 3) { PERF.low = 0; const k = QUAL_ORDER.indexOf(qualiteNom); if (k > 0) { applyQuality(QUAL_ORDER[k - 1], true); syncOptions(); toast('Qualité d’image réduite pour garder un jeu fluide'); } }
       } else {
         PERF.low = 0;
-        if (fps > 56) { if (++perfGood >= 3 && pixelRatio < maxPR - 0.01) { pixelRatio = Math.min(maxPR, pixelRatio + 0.125); resize(); perfGood = 0; } } else perfGood = 0;
+        if (fps > 56) { if (++perfGood >= 3 && pixelRatio < maxPR - 0.01) { pixelRatio = Math.min(maxPR, pixelRatio + 0.07); resize(); perfGood = 0; } } else perfGood = 0;
       }
     }
   }
 }
-const PERF = { cap: 9, capT: 0, low: 0, fps: 60 };
+const PERF = { n: 0, cap: 9, capT: 0, low: 0, fps: 60 };
 /* Pendant l'écran d'accueil, toutes les matières du niveau sont préparées d'avance par la carte graphique :
    sans cela, chacune l'était à sa première apparition à l'écran, ce qui donnait de petits à-coups en tournant la tête au début de la partie. */
 const WARM = { done: false, n: 0 };
@@ -213,6 +217,6 @@ requestAnimationFrame((t) => { last = t; frame(t); });
 $('choixPC').disabled = false; $('choixMobile').disabled = false;
 noteEl.textContent = PREP.join ? 'Tu as été invité dans un rêve partagé : choisis ton appareil pour le rejoindre.' : '';
 if (IS_TOUCH) { try { $('choixMobile').focus({ preventScroll: true }); } catch (e) {} }
-if (DEBUG) window.__dbg = { simulate, composer, STATIC_IM, WARM, warmUp, NEAR, FLOWER_CELLS, IPS, VCL, LSH, LSHU, WETU, KW, kwDestroy, BK, PERF, REFL, GRASS, applyQuality, applyStyle, fxMat, sun, hemi, SKYU, FOGU, TH, SEA, TIME, NIGHT, setTimeOfDay, ACT, RIDES, BULBS, terrainU, seaMat, REV, FW, boardRide, leaveRide, actInteract, interact, updateHint, fwSalvo, togglePhoto, PHOTO, sleepInBed, DUCKS, CANS, HOOP, FISH, COQ, SIMON, FLAQ, PIANO, G_DUCKS, G_CANS, G_HOOP, FRONT, pickVersion, poolAt, inSea, monsterAllowed, get hint() { return interactHint; }, SHOOT, rayHouses, rayBalls, step: (n, dt) => { for (let i = 0; i < n; i++) simulate(dt || 0.05, false); }, shoot, traceShot, applyHit, curW, WEAPONS, MODELS, myBeam, refugeDoor, CROWNS, RES, softLights, zoneCur, get bloom() { return bloom; }, finalPass, scene, FOG, P, M, WPN, NET, PREP, PROFILE, SHEEP, houses, panels, glasses, pools, PORTALS, TRAMPS, camera, renderer, startGame, chooseDevice, killMonster, respawnMonster, hurtPlayer, destroyPanel, collapseHouse, shakePalm, explodeSheep, switchWeapon, enterPC, exitPC, PC, teleport, toggleRefugeLock, setState: (s) => { gameState = s; }, keys, sheepMatrices, CHAT, openChat, onChatMessage, translate, allPlayers, get ballCount() { return ballCount; }, DESTR, JET, spawnJetpack, equipJetpack, LAGOONS, SLIDES, BIGB, CARS, LAMP_HEADS, openVersions, PCMENU, groundAt, floors, PALMS, DIVES, SHOPS, LAGOONS_DEF, makeAvatar, animateAvatar, setKills: (n) => { kills = n; }, JUKE, TRACKS, jukePlay, jukeStop, jukeChoose, openJukeMenu, nearJukebox, jukeInside, MUS, AU, SPK, VOL, get kills() { return kills; } };
+if (DEBUG) window.__dbg = { simulate, composer, PIPE, STATIC_IM, WARM, warmUp, NEAR, FLOWER_CELLS, IPS, CIEL, world, LV, WETU, KW, kwDestroy, BK, PERF, REFL, GRASS, applyQuality, applyStyle, fxMat, sun, hemi, SKYU, FOGU, TH, SEA, TIME, NIGHT, setTimeOfDay, ACT, RIDES, BULBS, terrainU, seaMat, REV, FW, boardRide, leaveRide, actInteract, interact, updateHint, fwSalvo, togglePhoto, PHOTO, sleepInBed, DUCKS, CANS, HOOP, FISH, COQ, SIMON, FLAQ, PIANO, G_DUCKS, G_CANS, G_HOOP, FRONT, pickVersion, poolAt, inSea, monsterAllowed, get hint() { return interactHint; }, SHOOT, rayHouses, rayBalls, step: (n, dt) => { for (let i = 0; i < n; i++) simulate(dt || 0.05, false); }, shoot, traceShot, applyHit, curW, WEAPONS, MODELS, myBeam, refugeDoor, CROWNS, RES, softLights, zoneCur, get bloom() { return bloom; }, finalPass, scene, FOG, P, M, WPN, NET, PREP, PROFILE, SHEEP, houses, panels, glasses, pools, PORTALS, TRAMPS, camera, renderer, startGame, chooseDevice, killMonster, respawnMonster, hurtPlayer, destroyPanel, collapseHouse, shakePalm, explodeSheep, switchWeapon, enterPC, exitPC, PC, teleport, toggleRefugeLock, setState: (s) => { gameState = s; }, keys, sheepMatrices, CHAT, openChat, onChatMessage, translate, allPlayers, get ballCount() { return ballCount; }, DESTR, JET, spawnJetpack, equipJetpack, LAGOONS, SLIDES, BIGB, CARS, LAMP_HEADS, openVersions, PCMENU, groundAt, floors, PALMS, DIVES, SHOPS, LAGOONS_DEF, makeAvatar, animateAvatar, setKills: (n) => { kills = n; }, JUKE, TRACKS, jukePlay, jukeStop, jukeChoose, openJukeMenu, nearJukebox, jukeInside, MUS, AU, SPK, VOL, get kills() { return kills; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) { try { hot.snapshot(() => ({ kills })); } catch (e) {} }

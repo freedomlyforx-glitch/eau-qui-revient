@@ -144,7 +144,7 @@ function palm(x, z, h, lean, la, nF, y0) {
     const mid = a.clone().add(c).multiplyScalar(0.5), q = new THREE.Quaternion().setFromUnitVectors(UP, c.clone().sub(a).normalize());
     B.add(g, MAT.trunk, new THREE.Matrix4().compose(mid, q, new V3(1, 1, 1)));
   }
-  const top = pts[N];
+  const top = pts[N], frm = [];
   B.add(new THREE.SphereGeometry(0.42, 10, 8), MAT.trunkTop, M4(top.x, top.y - 0.25, top.z, 0, 0, 0, 1, 1.6, 1));
   for (let i = 0; i < 5; i++) B.add(new THREE.SphereGeometry(0.13, 8, 6), MAT.coconut, M4(top.x + Math.cos(i * 1.3) * 0.32, top.y - 0.45 - (i % 2) * 0.12, top.z + Math.sin(i * 1.3) * 0.32), true, true);
   for (let i = 0; i < nF; i++) {
@@ -154,10 +154,11 @@ function palm(x, z, h, lean, la, nF, y0) {
     for (let k = 0; k < p.count; k++) { const px = p.getX(k), l = p.getY(k) + L / 2, t = l / L; p.setXYZ(k, px, -droop * t * t + Math.abs(px) * 0.35, l); }
     g.computeVertexNormals();
     const elev = rr(-0.25, 0.75), az = i / nF * Math.PI * 2 + rr(-0.2, 0.2);
-    BF.add(g, MAT.frond, M4(top.x, top.y, top.z, -elev, az, rr(-0.2, 0.2)), true, true, 'feuille');
+    // la silhouette simple sert aux tirs et aux ombres ; la palme visible, foliole par foliole, est dans 12v-vegetation.js
+    const fm = M4(top.x, top.y, top.z, -elev, az, rr(-0.2, 0.2)); BF.add(g, MAT.frond, fm, true, true, 'feuille'); frm.push(M4(0, YOFF || 0, 0).multiply(fm).multiply(M4(0, 0, 0, 0, 0, 0, L, droop / 0.46 * 0.75 + L * 0.2, L)));
   }
   addCircle(x, z, 0.4, y0 - 1, y0 + h);
-  PALMS.push({ x, z, y0, tx: top.x, ty: top.y, tz: top.z, crown: CROWNS.length });
+  PALMS.push({ x, z, y0, tx: top.x, ty: top.y, tz: top.z, crown: CROWNS.length, fr: frm, st: 0 });
   CROWNS.push({ x: top.x, y: top.y - 0.4, z: top.z, i: CROWNS.length, cool: 0 });
   return top;
 }
@@ -175,7 +176,7 @@ const LAMP_LIGHTS = [], LAMP_HEADS = [], CONES = { list: [], im: null };
 function buildCones() {
   if (!CONES.list.length) return;
   const im = new THREE.InstancedMesh(twoSidedIndex(new THREE.ConeGeometry(2.3, 5, 32, 1, true)), coneMat, CONES.list.length);
-  CONES.list.forEach((m, i) => im.setMatrixAt(i, m)); im.userData.noLampShadow = true; world.add(im); CONES.im = im; STATIC_IM.push([im, 0.5]);
+  CONES.list.forEach((m, i) => im.setMatrixAt(i, m)); world.add(im); CONES.im = im; STATIC_IM.push([im, 0.5]);
 }
 function lamp(x, z, side, alongX, tall) {
   const H = tall ? 8 : 6.2;
@@ -188,7 +189,7 @@ function lamp(x, z, side, alongX, tall) {
     // le cône de lumière : une case dans un lot commun (voir buildCones), qu'on éteint en la réduisant à rien
     const cone = { i: CONES.list.length, set visible(v) { if (CONES.im) { CONES.im.setMatrixAt(this.i, v ? CONES.list[this.i] : ZM4); CONES.im.instanceMatrix.needsUpdate = true; } } };
     CONES.list.push(new THREE.Matrix4().compose(new V3(x + hx, H - 0.3 - (H - 1.2) / 2, z + hz), new THREE.Quaternion(), new V3(1, (H - 1.2) / 5, 1)));
-    const light = addSoft(x + hx, H - 0.6, z + hz, '#ffcdb8', 2.2, 11); light.sh = 1;
+    const light = addSoft(x + hx, H - 0.6, z + hz, '#ffcdb8', 2.2, 11);
     LAMP_LIGHTS.push(light);
     LAMP_HEADS.push({ id: LAMP_HEADS.length, x: x + hx, y: H - 0.2, z: z + hz, hx: alongX ? 0.17 : 0.31, hy: 0.13, hz: alongX ? 0.31 : 0.17, c: 1, s: 0, light, cone, alive: true, tDead: 0,
       bm: new THREE.Matrix4().compose(new V3(x + hx, H - 0.28, z + hz), new THREE.Quaternion(), new V3(alongX ? 0.24 : 0.48, 0.04, alongX ? 0.48 : 0.24)) });

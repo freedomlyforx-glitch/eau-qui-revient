@@ -35,3 +35,10 @@ Quatre essais servent à comparer deux versions du jeu sans dépendre de la cart
 - `essais/v3_calls.py` : liste de tout ce qui est dessiné dans une image, passe par passe.
 
 En jeu, le réglage "Afficher la fluidité" donne le nombre d'images par seconde réellement affichées par l'appareil.
+
+## Ciel et lumière calculés d'avance
+
+- `cuisson/ciel.c` : rend les nuages en volume (jour, crépuscule, lune) dans un panorama ; `emballe_ciel.py` en fait les images `cuit/ciel_*.jpg`.
+- `essais/exporte.py` sort la géométrie du niveau, `cuisson/lumiere.c` calcule pour chaque mètre cube le ciel visible, le rebond du soleil et toutes les lampes, `emballe_lumiere.py` en fait `cuit/lum_*.jpg`.
+- À refaire si on déplace des bâtiments ou des lampes.
+- `essais/vue.py <dossier> [scènes]` : captures et temps par image.
