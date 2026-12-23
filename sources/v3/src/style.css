@@ -375,3 +375,7 @@ body.mobile .mini-ligne i{font-size:22px}
 body.mobile .mini-ligne b{font-size:36px}
 body.mobile .mini-nom{font-size:16px}
 body.mobile .mini small{font-size:14px}
+
+.capture{position:absolute;left:50%;top:62%;transform:translateX(-50%);padding:.55em 1em;background:rgba(20,10,46,.78);border:1px solid #a3f3dc;color:#fff5fa;font-size:clamp(16px,1.6vw,22px);text-align:center;pointer-events:none;z-index:5}
+.capture[hidden]{display:none}
+body.regard,body.regard canvas{cursor:none}

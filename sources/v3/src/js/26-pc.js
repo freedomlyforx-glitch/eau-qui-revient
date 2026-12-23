@@ -96,4 +96,4 @@ function updatePC(dt) {
     if (k >= 1) { PC.phase = null; P.inPC = false; fu.uWarp.value = 0; P.shake = 0.6; P.land = 0.8; sLand(); if (NET.on) NET.send('pc', { on: 0 }); toast(DEVICE === 'mobile' ? 'Te revoilà sur le front de mer' : 'Te revoilà sur le front de mer · clique pour reprendre'); }
   }
 }
-canvas.addEventListener('click', () => { if (gameState === 'jeu' && !locked && DEVICE !== 'mobile' && !P.ui && !PC.phase) requestLock(); });
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('button, input, select, a, label')) return; if (gameState === 'jeu' && !locked && DEVICE !== 'mobile' && !P.ui && !PC.phase) requestLock(); });

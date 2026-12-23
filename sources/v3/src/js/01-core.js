@@ -77,17 +77,19 @@ const QUAL_ORDER = ['basse', 'moyenne', 'haute', 'ultra'];
 // sur téléphone, la carte des ombres du réglage moyen est un peu plus petite : presque moitié moins de points à remplir, pour un bord d'ombre à peine plus doux
 if (IS_TOUCH) PRESETS.moyenne.shadow = 1280;
 // premier lancement : la carte graphique dit ce qu'elle est ; celles qui sont intégrées au processeur partent sur un réglage léger
+let GPU_NOM = '';
 function devine() {
-  if (IS_TOUCH) return 'moyenne';
   try {
     const g = document.createElement('canvas').getContext('webgl'), e = g.getExtension('WEBGL_debug_renderer_info'), n = String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER));
     const x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext();
+    GPU_NOM = n; if (IS_TOUCH) return 'moyenne';
     if (/swiftshader|basic render|llvmpipe|software/i.test(n) || /Intel.*HD Graphics (2|3|4|5)\d{2,3}\b/i.test(n) || /Intel.*HD Graphics(?! \d)/i.test(n)) return 'basse';
     if (/Intel(?!.*Arc)|Iris|UHD|Vega|Radeon(\(TM\))? (R\d |\d{3}M|Graphics)|Mali|Adreno|PowerVR|GeForce (MX|GT |9[1-4]0M|8\d0M|7\d0M)/i.test(n)) return 'moyenne';
   } catch (e) {}
   return 'haute';
 }
-let qualiteNom = store('qualite2') || devine();
+const DEVINE = devine(), GPU_LOGICIEL = /swiftshader|basic render|llvmpipe|software/i.test(GPU_NOM);
+let qualiteNom = store('qualite2') || (IS_TOUCH ? 'moyenne' : DEVINE);
 if (!PRESETS[qualiteNom]) qualiteNom = 'haute';
 const Q = Object.assign({}, PRESETS[qualiteNom]);
 

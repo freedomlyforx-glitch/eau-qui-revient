@@ -118,10 +118,14 @@ function doorUsers(players) {
 }
 function frame(nowMs) {
   requestAnimationFrame(frame);
-  const rdt = Math.min(0.05, (nowMs - last) / 1000); last = nowMs;
+  const reel = Math.max(0, (nowMs - last) / 1000); last = nowMs; if (!WARM.done && !DEBUG) return;
+  // si l'image est lente, le temps du jeu avance quand même à la bonne vitesse (sinon on se déplacerait au ralenti)
+  const rdt = Math.min(0.05, reel); PERF.reel = Math.min(1, reel);
+  for (let r = Math.min(0.3, reel) - rdt; r > 0.004; r -= 0.05) simulate(Math.min(0.05, r), false);
+  updateSouris(Math.min(0.3, reel)); document.body.classList.toggle('regard', gameState === 'jeu' && DEVICE !== 'mobile' && !P.ui && !P.inPC && !PC.phase);
   simulate(rdt, true);
-  IPS.n++; if (nowMs - IPS.t >= 1000) { if (IPS.on && IPS.t) $('ips').textContent = Math.round(IPS.n * 1000 / (nowMs - IPS.t)) + ' images/s · ' + qualiteNom + ' · ' + Math.round(pixelRatio * 100) + ' %'; IPS.n = 0; IPS.t = nowMs; }
-  if (!WARM.done && ++WARM.n === 20) warmUp();
+  IPS.n++; if (nowMs - IPS.t >= 1000) { if (IPS.on && IPS.t) $('ips').textContent = Math.round(IPS.n * 1000 / (nowMs - IPS.t)) + ' images/s · ' + qualiteNom + ' · ' + Math.round(pixelRatio * 100) + ' % · ' + GPU_NOM.replace(/^ANGLE \(|\)$/g, '').replace(/Direct3D.*|0x[0-9A-F]+/g, '').slice(0, 60); IPS.n = 0; IPS.t = nowMs; }
+  if (!WARM.done && ++WARM.n === 20) warmUp();      // (mode essai seulement)
 }
 function simulate(rdt, render) {
   clockU.value += rdt;
@@ -183,14 +187,18 @@ function simulate(rdt, render) {
   if (!$('prep').hidden) renderPreview(rdt);
   // définition adaptative : on la baisse si l'image saccade, on la remonte quand il y a de la marge ;
   // si même la définition la plus basse ne suffit pas, la qualité descend d'un cran toute seule
-  if (gameState === 'jeu' && playTime > 4) {      // les premières secondes (chargement des matières) ne comptent pas
-    perfAcc += rdt; perfN++;
+  if (gameState === 'jeu' && playTime > 1.5) {      // les premières secondes (chargement des matières) ne comptent pas
+    perfAcc += PERF.reel; perfN++;
     if (perfAcc > (PERF.low || PERF.n < 6 ? 1 : 2)) { PERF.n++;
       const fps = perfN / perfAcc; perfAcc = 0; perfN = 0; PERF.fps = fps;
       const minPR = TAA_ON ? outRatio * 0.45 : qualiteNom === 'basse' ? 0.6 : 0.75, t = clockU.value;
       if (t > PERF.capT) PERF.cap = 9;
       const maxPR = Math.min(TAA_ON ? outRatio * PRESETS[qualiteNom].rs : outRatio, PERF.cap);
-      if (fps < 47) {
+      if (fps < 20 && !DEBUG) {      // très lent : on n'attend pas, on descend tout de suite au plus léger
+        perfGood = 0; PERF.low = 0; const k = QUAL_ORDER.indexOf(qualiteNom);
+        if (k > 0) { applyQuality(QUAL_ORDER[k - 1], true); syncOptions(); PERF.cap = Math.max(outRatio * 0.45, pixelRatio * 0.8); PERF.capT = t + 60; pixelRatio = PERF.cap; resize(); toast('Qualité d’image réduite pour garder un jeu fluide'); }
+        else if (PRESETS.basse.px > 0.22) { PRESETS.basse.px = Math.max(0.2, PRESETS.basse.px * 0.55); applyQuality('basse', true); if (PRESETS.basse.px < 0.3) toast(GPU_LOGICIEL ? 'L’accélération graphique est coupée dans ton navigateur : le jeu ne peut pas être fluide' : 'Image réduite au minimum pour garder un jeu jouable'); }
+      } else if (fps < 47) {
         perfGood = 0;
         if (pixelRatio > minPR + 0.01) { PERF.cap = Math.max(minPR, pixelRatio - 0.03); PERF.capT = t + 60; pixelRatio = Math.max(minPR, Math.round(pixelRatio * clamp(Math.sqrt(fps / 54), 0.75, 0.95) * 1000) / 1000); resize(); PERF.low = 0; }
         else if (fps < 40 && ++PERF.low >= 3) { PERF.low = 0; const k = QUAL_ORDER.indexOf(qualiteNom); if (k > 0) { applyQuality(QUAL_ORDER[k - 1], true); syncOptions(); toast('Qualité d’image réduite pour garder un jeu fluide'); } }
@@ -205,6 +213,27 @@ const PERF = { n: 0, cap: 9, capT: 0, low: 0, fps: 60 };
 /* Pendant l'écran d'accueil, toutes les matières du niveau sont préparées d'avance par la carte graphique :
    sans cela, chacune l'était à sa première apparition à l'écran, ce qui donnait de petits à-coups en tournant la tête au début de la partie. */
 const WARM = { done: false, n: 0 };
+function chauffePasses() {
+  const sc = new THREE.Scene(), g = new THREE.PlaneGeometry(1, 1); for (const m of [taaMat, copyMat, fxMat, bloom.materialHighPassFilter, bloom.compositeMaterial, ...bloom.separableBlurMaterials]) sc.add(new THREE.Mesh(g, m)); renderer.setRenderTarget(PIPE.rtO); renderer.compile(sc, camera);
+  const s2 = new THREE.Scene(); s2.add(new THREE.Mesh(g, finalPass.material)); renderer.setRenderTarget(null); renderer.compile(s2, camera);
+}
+/* Rien n'est dessiné tant que la carte graphique n'a pas fini de préparer les matières : elle travaille de son côté, la page reste vivante,
+   et les boutons ne s'allument que lorsque le jeu peut vraiment démarrer. */
+function prepare() {
+  const t0 = performance.now(), gl = renderer.getContext(), ext = gl.getExtension('KHR_parallel_shader_compile');
+  if (GPU_LOGICIEL) { const n = document.createElement('p'); n.className = 'note'; n.style.color = '#ffd1a8'; n.textContent = 'L’accélération graphique est coupée dans ton navigateur, le jeu sera très lent. Dans Chrome : Paramètres, Système, "Utiliser l’accélération graphique si disponible", puis relance Chrome.'; $('note').after(n); }
+  const fin = () => { WARM.done = true; $('choixPC').disabled = false; $('choixMobile').disabled = false; $('note').textContent = WARM.txt; };
+  setTimeout(() => {
+    warmUp(); WARM.done = false; try { chauffePasses(); } catch (e) {}
+    const pr = renderer.info.programs.slice();
+    const suit = () => {
+      let ok = 0; if (ext) for (const p of pr) { try { if (gl.getProgramParameter(p.program, ext.COMPLETION_STATUS_KHR)) ok++; } catch (e) { ok++; } } else ok = pr.length;
+      if (ok >= pr.length || performance.now() - t0 > 60000) { fin(); return; }
+      $('note').textContent = 'Le rêve se prépare… ' + Math.round(ok / pr.length * 100) + ' %'; setTimeout(suit, 120);
+    };
+    suit();
+  }, 60);
+}
 function warmUp() {
   WARM.done = true;
   try { const rt = renderer.getRenderTarget(), sd = seaMat.side; renderer.setRenderTarget(composer.renderTarget1); camera.layers.mask = 1; seaMat.side = THREE.DoubleSide; renderer.compile(scene, camera); seaMat.side = sd; renderer.setRenderTarget(rt); } catch (e) { if (DEBUG) console.error('préparation des matières', e); }
@@ -214,8 +243,9 @@ M.state = 'dead'; M.form = 0; M.stateT = 0; M.pos.set(0, -40, -60);
 setGlove(PROFILE.couleur);
 document.body.classList.toggle('mobile', DEVICE === 'mobile');
 requestAnimationFrame((t) => { last = t; frame(t); });
-$('choixPC').disabled = false; $('choixMobile').disabled = false;
-noteEl.textContent = PREP.join ? 'Tu as été invité dans un rêve partagé : choisis ton appareil pour le rejoindre.' : '';
+if (DEBUG) { $('choixPC').disabled = false; $('choixMobile').disabled = false; }
+WARM.txt = PREP.join ? 'Tu as été invité dans un rêve partagé : choisis ton appareil pour le rejoindre.' : '';
+if (DEBUG) noteEl.textContent = WARM.txt; else prepare();
 if (IS_TOUCH) { try { $('choixMobile').focus({ preventScroll: true }); } catch (e) {} }
 if (DEBUG) window.__dbg = { simulate, composer, PIPE, STATIC_IM, WARM, warmUp, NEAR, FLOWER_CELLS, IPS, CIEL, world, LV, WETU, KW, kwDestroy, BK, PERF, REFL, GRASS, applyQuality, applyStyle, fxMat, sun, hemi, SKYU, FOGU, TH, SEA, TIME, NIGHT, setTimeOfDay, ACT, RIDES, BULBS, terrainU, seaMat, REV, FW, boardRide, leaveRide, actInteract, interact, updateHint, fwSalvo, togglePhoto, PHOTO, sleepInBed, DUCKS, CANS, HOOP, FISH, COQ, SIMON, FLAQ, PIANO, G_DUCKS, G_CANS, G_HOOP, FRONT, pickVersion, poolAt, inSea, monsterAllowed, get hint() { return interactHint; }, SHOOT, rayHouses, rayBalls, step: (n, dt) => { for (let i = 0; i < n; i++) simulate(dt || 0.05, false); }, shoot, traceShot, applyHit, curW, WEAPONS, MODELS, myBeam, refugeDoor, CROWNS, RES, softLights, zoneCur, get bloom() { return bloom; }, finalPass, scene, FOG, P, M, WPN, NET, PREP, PROFILE, SHEEP, houses, panels, glasses, pools, PORTALS, TRAMPS, camera, renderer, startGame, chooseDevice, killMonster, respawnMonster, hurtPlayer, destroyPanel, collapseHouse, shakePalm, explodeSheep, switchWeapon, enterPC, exitPC, PC, teleport, toggleRefugeLock, setState: (s) => { gameState = s; }, keys, sheepMatrices, CHAT, openChat, onChatMessage, translate, allPlayers, get ballCount() { return ballCount; }, DESTR, JET, spawnJetpack, equipJetpack, LAGOONS, SLIDES, BIGB, CARS, LAMP_HEADS, openVersions, PCMENU, groundAt, floors, PALMS, DIVES, SHOPS, LAGOONS_DEF, makeAvatar, animateAvatar, setKills: (n) => { kills = n; }, JUKE, TRACKS, jukePlay, jukeStop, jukeChoose, openJukeMenu, nearJukebox, jukeInside, MUS, AU, SPK, VOL, get kills() { return kills; } };
 const hot = window.claude && window.claude.hot;

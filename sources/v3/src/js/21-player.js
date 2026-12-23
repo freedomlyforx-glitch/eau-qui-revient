@@ -51,7 +51,7 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 document.addEventListener('mousemove', (e) => {
   if (gameState !== 'jeu' || DEVICE === 'mobile' || P.inPC) return;
-  if (!locked && !DEBUG) return;
+  SOURIS.x = e.clientX / innerWidth; SOURIS.y = e.clientY / innerHeight;
   look(e.movementX || 0, e.movementY || 0);
 });
 function look(mx, my) {
@@ -61,17 +61,32 @@ function look(mx, my) {
   P.yaw -= mx * k; P.pitch = clamp(P.pitch - my * k, -1.45, 1.45);
   WPN.swx += mx * 0.00009; WPN.swy += my * 0.00009;
 }
-document.addEventListener('mousedown', (e) => { if (gameState !== 'jeu' || DEVICE === 'mobile' || P.inPC) return; if (!locked && !DEBUG) return; if (e.button === 0) { if (PHOTO.on) { PHOTO.snap = true; return; } WPN.firing = true; } if (e.button === 2) P.aiming = true; });
+document.addEventListener('mousedown', (e) => { if (gameState !== 'jeu' || DEVICE === 'mobile' || P.inPC) return; if (!locked && !DEBUG && SOURIS.refus < 2) return; if (e.button === 0) { if (PHOTO.on) { PHOTO.snap = true; return; } WPN.firing = true; } if (e.button === 2) P.aiming = true; });
 document.addEventListener('mouseup', (e) => { if (e.button === 0) WPN.firing = false; if (e.button === 2) P.aiming = false; });
-document.addEventListener('wheel', (e) => { if (gameState !== 'jeu' || !locked) return; switchWeapon(WPN.cur + (e.deltaY > 0 ? 1 : -1)); }, { passive: true });
+document.addEventListener('wheel', (e) => { if (gameState !== 'jeu') return; switchWeapon(WPN.cur + (e.deltaY > 0 ? 1 : -1)); }, { passive: true });
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('pointerlockchange', () => {
-  locked = document.pointerLockElement === canvas;
+  const avant = locked; locked = document.pointerLockElement === canvas; if (locked) { SOURIS.refus = 0; $('capture').hidden = true; } if (!avant && !locked) return;
   if (!locked && gameState === 'jeu' && DEVICE !== 'mobile' && !P.ui && !P.inPC && !CHAT.wantUnlock) pauseGame();
   CHAT.wantUnlock = false;
 });
 addEventListener('blur', () => { WPN.firing = false; P.aiming = false; for (const k in keys) keys[k] = false; });
-function requestLock() { if (DEVICE === 'mobile') return; try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {} }
+/* Capture de la souris. Certains navigateurs, ou une page ouverte à l'intérieur d'une autre application, la refusent : le jeu reste alors
+   jouable, la souris oriente le regard en se déplaçant et en touchant les bords de l'image. */
+const SOURIS = { x: 0.5, y: 0.5, refus: 0, t: 0 };
+function captureRefusee() { SOURIS.refus++; }
+document.addEventListener('pointerlockerror', captureRefusee);
+function requestLock() {
+  if (DEVICE === 'mobile') return; SOURIS.t = 0; try { window.focus(); if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur(); } catch (e) {}
+  try { if (!canvas.requestPointerLock) { captureRefusee(); return; } const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { captureRefusee(); }
+}
+function updateSouris(dt) {
+  if (gameState !== 'jeu' || DEVICE === 'mobile' || locked || P.ui || P.inPC || PC.phase || DEBUG) { SOURIS.t = 0; $('capture').hidden = true; return; }
+  SOURIS.t += dt; if (SOURIS.t < 0.7) return;
+  $('capture').hidden = false; $('capture').textContent = SOURIS.refus < 2 ? 'Clique dans l’image pour prendre le contrôle de la souris' : 'Souris libre : va vers les bords de l’image pour tourner';
+  const f = (v) => v < 0.12 ? (v - 0.12) / 0.12 : v > 0.88 ? (v - 0.88) / 0.12 : 0;
+  P.yaw -= f(SOURIS.x) * dt * 2.4; P.pitch = clamp(P.pitch - f(SOURIS.y) * dt * 1.2, -1.45, 1.45);
+}
 /* ---------- interactions ---------- */
 let interactHint = '';
 function nearPC() { return refugeInside(P.pos.x, P.pos.z, P.pos.y) && P.pos.distanceTo(_v1.set(PC_POS.x, P.pos.y, PC_POS.z)) < 2.0; }
